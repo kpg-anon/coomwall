@@ -2,6 +2,7 @@
 // app config dir. Anything missing from the file takes its default, so adding
 // a setting never breaks an existing install.
 import { api } from "./api";
+import type { Binds } from "./binds";
 
 export type Mode = "mosaic" | "ribbon" | "cascade" | "dynamic" | "grid" | "stack";
 /** Stack: the panes side by side (row) or one above the next (column); auto
@@ -121,6 +122,8 @@ export interface Settings {
   rateKeys: RateKeys;
   /** the speeds [ ] step through, fastest first */
   rateList: number[];
+  /** the wall's keys and mouse buttons that differ from the defaults (binds.ts) */
+  binds: Binds;
   /** 0-100 */
   volume: number;
   /** px between tiles */
@@ -253,6 +256,7 @@ export const DEFAULTS: Settings = {
   rate: 1,
   rateKeys: "list",
   rateList: [1, 0.8, 0.5, 0.4],
+  binds: {},
   volume: 60,
   gap: 4,
   hudSeconds: 2.2,
@@ -313,6 +317,8 @@ function migrate(o: any) {
   delete o.audioFollowsMouse;
   // in 1.0.2 hideViewerBars also hid the video controls
   if (o.hideViewerBars === true && o.hideViewerControls === undefined) o.hideViewerControls = true;
+  // edited by hand into something else
+  if (!o.binds || typeof o.binds !== "object" || Array.isArray(o.binds)) delete o.binds;
 }
 
 /** A speed list as typed in setup: positive numbers, fastest first, no repeats. */
@@ -339,7 +345,7 @@ export function cycleRate(rate: number, list: number[], dir: 1 | -1): number {
 }
 
 class SettingsStore {
-  s = $state<Settings>({ ...DEFAULTS, gridSpans: [], rateList: [...DEFAULTS.rateList], walls: {} });
+  s = $state<Settings>({ ...DEFAULTS, gridSpans: [], rateList: [...DEFAULTS.rateList], binds: {}, walls: {} });
   loaded = $state(false);
   /** in a wall window: the display it fills. Its layout is saved under walls[wall]. */
   private wall: string | null = null;
@@ -366,7 +372,7 @@ class SettingsStore {
         const o = v as any;
         migrate(o);
         for (const w of Object.values(o.walls ?? {})) migrate(w);
-        Object.assign(this.s, { ...DEFAULTS, gridSpans: [], rateList: [...DEFAULTS.rateList], walls: {}, ...(o as Partial<Settings>) });
+        Object.assign(this.s, { ...DEFAULTS, gridSpans: [], rateList: [...DEFAULTS.rateList], binds: {}, walls: {}, ...(o as Partial<Settings>) });
       }
     } catch (e) {
       console.warn("settings: could not load", e);

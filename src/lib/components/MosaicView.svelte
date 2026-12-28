@@ -11,13 +11,15 @@
     /** keys of the items with sound */
     /** whether the video with this key plays with sound; `hovered`: it is under the pointer */
     audible: (key: number, hovered: boolean) => boolean;
+    /** whether the file at this path is mirrored (H) */
+    flipped: (path: string) => boolean;
     hudVisible: boolean;
     debug: boolean;
     onhover: (m: Media | null) => void;
     onopen: (m: Media) => void;
   }
 
-  let { ctl, s, paused, audible, hudVisible, debug, onhover, onopen }: Props = $props();
+  let { ctl, s, paused, audible, flipped, hudVisible, debug, onhover, onopen }: Props = $props();
 
   function enter(t: TileState) {
     ctl.hovered = t.id;
@@ -58,6 +60,7 @@
       watched={s.hoverHold && ctl.hovered === tile.id}
       endless={ctl.dynamic}
       fit={ctl.fit ?? "cover"}
+      {flipped}
       ondone={(id) => ctl.done(id)}
       onenter={enter}
       onleave={leave}

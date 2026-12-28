@@ -26,12 +26,14 @@
     h: number;
     paused: boolean;
     unmuted: boolean;
+    /** whether the file at this path is mirrored (H) */
+    flipped: (path: string) => boolean;
     hudVisible: boolean;
     onhover: (m: Media | null) => void;
     onopen: (m: Media) => void;
   }
 
-  let { ctl, s, w, h, paused, unmuted, hudVisible, onhover, onopen }: Props = $props();
+  let { ctl, s, w, h, paused, unmuted, flipped, hudVisible, onhover, onopen }: Props = $props();
 
   interface Layer {
     key: number;
@@ -71,12 +73,16 @@
 
   const top = $derived(layers[layers.length - 1]);
 
+  /** The pan is that of the item as it is in the file, so with it mirrored
+   * the pointer's x counts from the other side. */
+  const mirrored = $derived(!!ctl.item && flipped(ctl.item.path));
+
   function geom(m: Media) {
     return ctl.geometry(m, { w, h });
   }
 
-  /** draw the item into one pane: turned, zoomed and moved as set */
-  function paint(cv: HTMLCanvasElement, src: CanvasImageSource, sw: number, sh: number, r: Rect, pan: Pan | undefined) {
+  /** draw the item into one pane: mirrored, turned, zoomed and moved as set */
+  function paint(cv: HTMLCanvasElement, src: CanvasImageSource, sw: number, sh: number, r: Rect, pan: Pan | undefined, flip: boolean) {
     const dpr = window.devicePixelRatio || 1;
     const W = Math.max(1, Math.round(r.w * dpr));
     const H = Math.max(1, Math.round(r.h * dpr));
@@ -100,6 +106,7 @@
     ctx.clearRect(0, 0, r.w, r.h);
     ctx.translate(r.w / 2, r.h / 2);
     ctx.rotate((turn * Math.PI) / 180);
+    if (flip) ctx.scale(-1, 1);
     ctx.translate(-bw / 2, -bh / 2);
     ctx.drawImage(src, px * (bw - z * mw), py * (bh - z * mh), z * mw, z * mh);
   }
@@ -113,7 +120,7 @@
     const sh = el instanceof HTMLVideoElement ? el.videoHeight : el.naturalHeight;
     if (!sw || !sh) return false;
     const pan = layer === top ? ctl.pan : layer.pan;
-    cvs.forEach((cv, i) => g.panes[i] && paint(cv, el, sw, sh, g.panes[i], pan));
+    cvs.forEach((cv, i) => g.panes[i] && paint(cv, el, sw, sh, g.panes[i], pan, flipped(layer.media.path)));
     return true;
   }
 
@@ -141,9 +148,9 @@
   }
 
   // anything that changes the drawing without a new frame (a paused video,
-  // an image): pan and zoom, turning, the panes, the window
+  // an image): pan and zoom, mirroring, turning, the panes, the window
   $effect(() => {
-    void [ctl.pan?.x, ctl.pan?.y, ctl.pan?.z, s.stackTurn, s.stackPanes, s.stackDir, s.stackFill, s.gap, w, h];
+    void [ctl.pan?.x, ctl.pan?.y, ctl.pan?.z, s.stackTurn, s.stackPanes, s.stackDir, s.stackFill, s.gap, w, h, mirrored];
     untrack(() => {
       // after the DOM has the canvases for a new pane count
       requestAnimationFrame(() => layers.forEach((l) => l.shown && draw(l)));
@@ -185,7 +192,7 @@
     const bh = q ? r.width : r.height;
     const dx = e.clientX - (r.left + r.width / 2);
     const dy = e.clientY - (r.top + r.height / 2);
-    return { x: Math.cos(t) * dx + Math.sin(t) * dy + bw / 2, y: -Math.sin(t) * dx + Math.cos(t) * dy + bh / 2, bw, bh };
+    return { x: (Math.cos(t) * dx + Math.sin(t) * dy) * (mirrored ? -1 : 1) + bw / 2, y: -Math.sin(t) * dx + Math.cos(t) * dy + bh / 2, bw, bh };
   }
 
   function cover(bw: number, bh: number) {
@@ -201,7 +208,7 @@
     const f = frame({ clientX: cx, clientY: cy }, pane);
     const t = (s.stackTurn * Math.PI) / 180;
     // the movement in the item's own frame
-    const dx = Math.cos(t) * sx + Math.sin(t) * sy;
+    const dx = (Math.cos(t) * sx + Math.sin(t) * sy) * (mirrored ? -1 : 1);
     const dy = -Math.sin(t) * sx + Math.cos(t) * sy;
     const m = cover(f.bw, f.bh);
     const from = ctl.pan ?? { x: 50, y: 50 };
@@ -269,7 +276,7 @@
     const sy = e.clientY - drag.y;
     if (Math.abs(sx) + Math.abs(sy) > 3) dragged = true;
     // the movement in the item's own frame
-    const dx = Math.cos(t) * sx + Math.sin(t) * sy;
+    const dx = (Math.cos(t) * sx + Math.sin(t) * sy) * (mirrored ? -1 : 1);
     const dy = -Math.sin(t) * sx + Math.cos(t) * sy;
     const r = drag.pane.getBoundingClientRect();
     const q = s.stackTurn % 180 === 90;

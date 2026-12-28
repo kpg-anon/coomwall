@@ -834,7 +834,7 @@ export class MosaicController implements TileWall {
   resizeTile(id: number, grow: boolean): Promise<string | null> {
     return this.serial(async () => {
       const tile = this.live().find((t) => t.id === id);
-      if (!tile?.pinned || !this.tree) return "pin a tile (P) to change its size";
+      if (!tile?.pinned || !this.tree) return "pin a tile to change its size";
       const keep = new Set(this.live().filter((t) => t.id !== id && (t.pinned || t.fixed)).map((t) => t.id));
       const r = resizeLeaf(this.tree, this.bounds, id, grow ? 1.25 : 0.8, keep);
       if ("reason" in r) {

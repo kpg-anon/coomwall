@@ -11,12 +11,14 @@
     /** keys of the items with sound */
     /** whether the video with this key plays with sound; `hovered`: it is under the pointer */
     audible: (key: number, hovered: boolean) => boolean;
+    /** whether the file at this path is mirrored (H) */
+    flipped: (path: string) => boolean;
     hudVisible: boolean;
     onhover: (m: Media | null) => void;
     onopen: (m: Media) => void;
   }
 
-  let { ctl, s, paused, audible, hudVisible, onhover, onopen }: Props = $props();
+  let { ctl, s, paused, audible, flipped, hudVisible, onhover, onopen }: Props = $props();
 
   let hoverKey = $state<number | null>(null);
 
@@ -58,6 +60,7 @@
             gap={s.gap}
             {paused}
             unmuted={audible(item.media.key, hoverKey === item.media.key)}
+            flip={flipped(item.media.path)}
             volume={s.volume / 100}
             rate={s.rate}
             ring={hudVisible && hoverKey === item.media.key}

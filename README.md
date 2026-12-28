@@ -75,6 +75,7 @@ The controls appear while the pointer moves and hide after 2.2 s; otherwise the 
 | `N` · `B` | next item in this tile · the item it showed before |
 | `P` | pin it: it keeps playing and nothing moves it |
 | `M` | sound on or off for this item |
+| `H` | mirror it, left to right |
 | `F11` | in a window, or fullscreen |
 | `F`, double-click | view it whole, with zoom and pan |
 | `C` | play it in the center |
@@ -83,7 +84,7 @@ The controls appear while the pointer moves and hide after 2.2 s; otherwise the 
 | `?` | all keys |
 | `Esc` | back to setup |
 
-Every key is listed in [USAGE.md](USAGE.md#keys-on-the-wall).
+Every key is listed in [USAGE.md](USAGE.md#keys-on-the-wall). Each can be changed, also to a mouse button or the wheel: [Your own keys and mouse buttons](USAGE.md#your-own-keys-and-mouse-buttons).
 
 ### A wall on each display
 

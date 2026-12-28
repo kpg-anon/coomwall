@@ -11,7 +11,7 @@
   // closes; Ctrl+S saves it under a name (session.ts). A wall started from a
   // saved session builds from its snapshot instead of from the queue.
   import { onMount, untrack } from "svelte";
-  import { SvelteMap } from "svelte/reactivity";
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { getCurrentWindow, availableMonitors, currentMonitor } from "@tauri-apps/api/window";
   import { LogicalSize, PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi";
   import type { Monitor } from "@tauri-apps/api/window";
@@ -25,6 +25,7 @@
   import { MosaicController, type WallSeed } from "$lib/mosaic.svelte";
   import { stamp, type SavedItem, type Thumb, type WallSnapshot } from "$lib/session";
   import { I } from "$lib/icons";
+  import { actionFor, keyBind, keymap, keyText, mouseBind, wheelBind, type Action } from "$lib/binds";
   import { GridController } from "$lib/grid.svelte";
   import { gridLabel, validSpans } from "$lib/grid";
   import { FeedController } from "$lib/feed.svelte";
@@ -43,8 +44,15 @@
   const s = settings.s;
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const isFeed = (m: Mode) => m === "ribbon" || m === "cascade";
-  /** keys that still reach the wall while one item is open in the viewer */
-  const VIEWER_PASS = new Set(["m", "o", "[", "]", "{", "}", "?", "h", "t"]);
+  /** the actions that still work while one item is open in the viewer */
+  const VIEWER_PASS = new Set<Action>(["sound", "silence", "reveal", "flip", "view", "pause", "slower", "faster", "slowerStep", "fasterStep", "help", "onTop", "window", "save", "moveLeft", "moveRight", "moveUp", "moveDown"]);
+  /** what each key and mouse button does (Preferences, Keyboard) */
+  const keys = $derived(keymap(s.binds));
+  /** " (P)": an action's key, for a message; "" when it has none */
+  const by = (a: Action, before = " (", after = ")") => {
+    const k = keyText(s.binds, a);
+    return k && before + k + after;
+  };
 
   // page links in playlists play through yt-dlp, two at a time at most
   let resolving = 0;
@@ -77,6 +85,9 @@
   let hover = $state.raw<Media | null>(null);
   /** the items with sound (M toggles one, Shift+M clears all): Media.key to its path */
   const sounding = new SvelteMap<number, string>();
+  /** the files shown mirrored (H), wherever they are on the wall and in the viewer */
+  const flipped = new SvelteSet<string>();
+  const isFlipped = (path: string) => flipped.has(path);
   /** Shift+M: "Every video" and "Newest video" act as "Picked with M" until
    * the next start; the setting itself is not changed */
   let silenced = $state(false);
@@ -321,7 +332,7 @@
       return say("centering off");
     }
     if (!centerMedia || centerMedia.path !== s.center) centerMedia = await loadCenter();
-    if (!centerMedia) return say("No centered media yet: hover an item and press C, or choose a file in setup", 3200);
+    if (!centerMedia) return say("No centered media yet: hover an item" + by("center", " and press ", "") + ", or choose a file in setup", 3200);
     putInCenter(centerMedia);
   }
 
@@ -374,7 +385,7 @@
     mode = "stack";
     s.mode = "stack";
     build(undefined, undefined, seed);
-    say("stacked · N for the next item", 2200);
+    say("stacked" + by("next", " · ", " for the next item"), 2200);
   }
 
   /** the tile of Mosaic, Dynamic or Grid that shows `m` now, not the center */
@@ -397,6 +408,7 @@
     if (e.target instanceof HTMLInputElement) return;
     e.preventDefault();
     clearPress();
+    if (overHelp(e)) return;
     openMenu(e.clientX, e.clientY);
   }
 
@@ -436,7 +448,7 @@
 
   function pressDown(e: PointerEvent) {
     clearPress();
-    if (e.pointerType !== "touch" || e.target instanceof HTMLInputElement) return;
+    if (e.pointerType !== "touch" || e.target instanceof HTMLInputElement || overHelp(e)) return;
     if (!touches.size) gesture = { start: e.timeStamp, most: 0, moved: false, x: 0, y: 0, target: null };
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (!gesture) return;
@@ -523,13 +535,13 @@
           if (m) await windowOn(m);
         }
         fullscreen = false;
-        say("in a window · F11: fullscreen");
+        say("in a window" + by("window", " · ", ": fullscreen"));
       } else {
         windowRect = { pos: await win.outerPosition(), size: await win.innerSize() };
         if (multi) await win.setDecorations(false);
         await win.setFullscreen(true);
         fullscreen = true;
-        say("fullscreen · F11: in a window");
+        say("fullscreen" + by("window", " · ", ": in a window"));
       }
     } catch (e) {
       say(`could not change the window: ${e}`, 2600);
@@ -551,186 +563,262 @@
       if (k === "Escape") naming = null;
       return;
     }
-    if (e.ctrlKey && !e.shiftKey && !e.altKey && k.toLowerCase() === "s") {
-      e.preventDefault();
-      poke();
-      menu = null;
-      naming = stamp();
-      return;
-    }
-    if (k === "F11" && !e.ctrlKey && !e.altKey) {
-      e.preventDefault();
-      poke();
-      toggleWindow();
-      return;
-    }
-    if (e.ctrlKey && e.shiftKey && !e.altKey && k.startsWith("Arrow")) {
-      e.preventDefault();
-      poke();
-      return moveWall(k.slice(5).toLowerCase() as "left" | "right" | "up" | "down");
-    }
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const bind = keyBind(e);
+    const action = bind ? actionFor(keys, bind) : undefined;
+    const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
+    if (!action && !plain) return;
     poke();
-    const lower = k.toLowerCase();
-    if (k === "Escape" && menu) {
-      menu = null;
-      return;
-    }
-    // one item is open: its keys first (zoom, seek, Space plays or pauses
-    // it); of the wall's keys only those about that item or about the app
-    if (lightbox) {
-      if (viewer?.key(e)) return;
-      if (!VIEWER_PASS.has(lower)) return;
-    }
     if (k === "Escape") {
-      if (help) help = false;
+      if (menu) menu = null;
+      else if (help) help = false;
+      else if (lightbox) lightbox = null;
       else exit();
       return;
     }
-    if (k === " ") {
-      e.preventDefault();
-      paused = !paused;
-      // with Shift, every wall follows this one
-      if (e.shiftKey && link) {
-        link.pause(paused);
-        say(paused ? "all walls paused" : "all walls playing");
+    // one item is open: its keys first (zoom, seek, Space plays or pauses
+    // it); of the wall's actions only those about that item or about the app
+    if (lightbox && plain && viewer?.key(e)) return;
+    if (!action) return;
+    e.preventDefault();
+    perform(action);
+  }
+
+  /** the pointer is over the list of keys, which covers the wall */
+  const overHelp = (e: Event) => !!(e.target as Element | null)?.closest?.(".help");
+
+  /** the middle, back and forward mouse buttons, when they have an action */
+  function button(e: PointerEvent) {
+    const bind = mouseBind(e);
+    const action = bind ? actionFor(keys, bind) : undefined;
+    if (!action || naming !== null || menu || overHelp(e)) return;
+    e.preventDefault();
+    poke();
+    perform(action);
+  }
+
+  /** The wheel, when it has an action; in the viewer it zooms. One notch
+   * counts 120, and a touchpad sends many smaller steps. */
+  let turned = 0;
+  let turnedAt = 0;
+  function wheel(e: WheelEvent) {
+    const bind = wheelBind(e);
+    const action = bind ? actionFor(keys, bind) : undefined;
+    if (!action || lightbox || naming !== null || menu || overHelp(e)) return;
+    e.preventDefault();
+    const d = -((e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY || -e.deltaY);
+    if (e.timeStamp - turnedAt > 300 || turned * d < 0) turned = 0;
+    turnedAt = e.timeStamp;
+    turned += d;
+    if (Math.abs(turned) < 119) return;
+    turned = 0;
+    poke();
+    perform(action);
+  }
+
+  /** ↑ and ↓. `sized` (with Shift): the size of the pinned tile under the
+   * pointer, else of the center item, in any mode. Without it, only in
+   * Mosaic, where the arrows do nothing else. */
+  function arrow(up: boolean, sized: boolean) {
+    if (mode === "stack") return;
+    if (sized || mode === "mosaic") {
+      const pinned = tiled?.tiles.find((t) => t.id === tiled?.hovered && t.pinned && !t.leaving);
+      if (pinned && tiled) {
+        tiled.resizeTile(pinned.id, up).then((why) => say(why ?? (up ? "larger" : "smaller"), why ? 2600 : 900));
+        return;
       }
-      return;
+      if (centered) return resizeCenter(up);
+      if (sized) return say(`pin a tile${by("pin")} to change its size, or turn on centered media${by("center")}`, 2600);
     }
-    if (k === "1") return setMode("mosaic");
-    if (k === "2") return setMode("ribbon");
-    if (k === "3") return setMode("cascade");
-    if (k === "4") return setMode("dynamic");
-    if (k === "5") return setMode("grid");
-    if (k === "6") return setMode("stack");
-    if (k === "+" || k === "=") return changeCount(1);
-    if (k === "-" || k === "_") return changeCount(-1);
-    if (k === "ArrowUp" || k === "ArrowDown") {
-      e.preventDefault();
-      const up = k === "ArrowUp";
-      // the size of the pinned tile under the pointer, else of the center
-      // item: with Shift in any mode, and plainly in Mosaic, where the
-      // arrows do nothing else
-      if (mode === "stack") return;
-      if (e.shiftKey || mode === "mosaic") {
-        const pinned = tiled?.tiles.find((t) => t.id === tiled?.hovered && t.pinned && !t.leaving);
-        if (pinned && tiled) {
-          tiled.resizeTile(pinned.id, up).then((why) => say(why ?? (up ? "larger" : "smaller"), why ? 2600 : 900));
-          return;
-        }
-        if (centered) return resizeCenter(up);
-        if (e.shiftKey) return say("pin a tile (P) to change its size, or turn on centered media (C)", 2600);
-      }
-      if (mode === "dynamic") {
-        // up = faster = less time between changes
-        s.dynamicSeconds = Math.max(1.5, Math.min(15, s.dynamicSeconds + (up ? -0.5 : 0.5)));
-        return say(`a change every ${s.dynamicSeconds} s`);
-      }
-      if (mode === "grid") {
-        const [lo, hi] = LIMITS.gridRows;
-        const n = Math.max(lo, Math.min(hi, s.gridRows + (up ? 1 : -1)));
-        if (n === s.gridRows) return;
-        s.gridRows = n;
-        regrid();
-        return say(`grid ${s.gridCols}×${s.gridRows}`);
-      }
-      if (!isFeed(mode)) return;
-      s.speed = Math.round(Math.max(10, Math.min(1200, s.speed * (up ? 1.2 : 1 / 1.2))));
-      return say(`${s.speed} px/s`);
+    if (mode === "dynamic") {
+      // up = faster = less time between changes
+      s.dynamicSeconds = Math.max(1.5, Math.min(15, s.dynamicSeconds + (up ? -0.5 : 0.5)));
+      return say(`a change every ${s.dynamicSeconds} s`);
     }
-    // Playback speed. "list": [ ] step through rateList (round past either
-    // end), { } (with Shift) by 0.05. "fine": [ ] by 0.05, { } by 0.25.
-    if (k === "[" || k === "]" || k === "{" || k === "}") {
-      const up = k === "]" || k === "}";
-      const shift = k === "{" || k === "}";
-      if (s.rateKeys === "list" && !shift && s.rateList.length) s.rate = cycleRate(s.rate, s.rateList, up ? 1 : -1);
-      else {
-        const step = (up ? 1 : -1) * (s.rateKeys === "fine" && shift ? 0.25 : 0.05);
-        s.rate = Math.max(0.1, Math.min(4, Math.round((s.rate + step) * 100) / 100));
-      }
-      return say(`playback ${s.rate.toFixed(2)}×`);
+    if (mode === "grid") {
+      const [lo, hi] = LIMITS.gridRows;
+      const n = Math.max(lo, Math.min(hi, s.gridRows + (up ? 1 : -1)));
+      if (n === s.gridRows) return;
+      s.gridRows = n;
+      regrid();
+      return say(`grid ${s.gridCols}×${s.gridRows}`);
     }
-    if (lower === "d" && stack) {
+    if (!isFeed(mode)) return;
+    s.speed = Math.round(Math.max(10, Math.min(1200, s.speed * (up ? 1.2 : 1 / 1.2))));
+    say(`${s.speed} px/s`);
+  }
+
+  /** Playback speed. "list": [ ] step through rateList (round past either
+   * end), { } (`step`) by 0.05. "fine": [ ] by 0.05, { } by 0.25. */
+  function speed(up: boolean, step: boolean) {
+    if (s.rateKeys === "list" && !step && s.rateList.length) s.rate = cycleRate(s.rate, s.rateList, up ? 1 : -1);
+    else {
+      const change = (up ? 1 : -1) * (s.rateKeys === "fine" && step ? 0.25 : 0.05);
+      s.rate = Math.max(0.1, Math.min(4, Math.round((s.rate + change) * 100) / 100));
+    }
+    say(`playback ${s.rate.toFixed(2)}×`);
+  }
+
+  function reverse() {
+    if (stack) {
       const now = stack.geometry()?.dir ?? (s.stackDir === "column" ? "column" : "row");
       s.stackDir = now === "row" ? "column" : "row";
       return say(s.stackDir === "row" ? "side by side" : "one above the next");
     }
-    if (lower === "r" && stack) {
+    if (!isFeed(mode)) return;
+    if (mode === "ribbon") s.ribbonDir = s.ribbonDir === "left" ? "right" : "left";
+    else s.cascadeDir = s.cascadeDir === "up" ? "down" : "up";
+    build();
+    say(`moving ${mode === "ribbon" ? s.ribbonDir : s.cascadeDir}`);
+  }
+
+  function retile() {
+    if (stack) {
       const turns = [0, 90, 270];
       s.stackTurn = turns[(turns.indexOf(s.stackTurn) + 1) % turns.length] ?? 0;
       return say(s.stackTurn ? `turned ${s.stackTurn}°` : "not turned");
     }
-    if (lower === "d" && isFeed(mode)) {
-      if (mode === "ribbon") s.ribbonDir = s.ribbonDir === "left" ? "right" : "left";
-      else s.cascadeDir = s.cascadeDir === "up" ? "down" : "up";
-      build();
-      return say(`moving ${mode === "ribbon" ? s.ribbonDir : s.cascadeDir}`);
+    if (tiled) {
+      tiled.retile();
+      return say(mode === "grid" ? "new items" : "retile");
     }
-    if (lower === "r") {
-      if (tiled) {
-        tiled.retile();
-        return say(mode === "grid" ? "new items" : "retile");
-      }
-      build();
-      return say("refill");
-    }
-    if (lower === "g") {
-      debug = !debug;
-      return say(debug ? "showing changes" : "hiding changes");
-    }
-    if (lower === "t") {
-      s.alwaysOnTop = !s.alwaysOnTop;
-      applyOnTop();
-      link?.onTop(s.alwaysOnTop);
-      return say(s.alwaysOnTop ? "on top of other windows" : "not kept on top");
-    }
-    if (k === "?" || lower === "h") {
-      help = !help;
-      return;
-    }
-    if (lower === "n" && stack) {
+    build();
+    say("refill");
+  }
+
+  function next() {
+    if (stack) {
       if (stack.one) return say("showing one file or link · choose From the sources in setup to go through them", 2600);
       stack.next().then((ok) => ok || say("no next item yet"));
-      return;
-    }
-    if (lower === "b" && stack) {
+    } else if (tiled?.hovered != null) tiled.next(tiled.hovered);
+    else if (!tiled) say("next item works in Mosaic, Dynamic, Grid and Stack");
+  }
+
+  function previous() {
+    if (stack) {
       if (!stack.prev()) say("no earlier item");
-      return;
-    }
-    if (lower === "p" && stack) {
+    } else if (tiled?.hovered != null) {
+      const id = tiled.hovered;
+      // the center tile has no history, and says nothing, as with N
+      if (!tiled.tiles.find((t) => t.id === id)?.fixed && !tiled.prev(id)) say("no earlier item on this tile");
+    } else if (!tiled) say("previous item works in Mosaic, Dynamic, Grid and Stack");
+  }
+
+  function pin() {
+    if (stack) {
       stack.togglePin();
       return say(stack.pinned ? "pinned: it loops" : "unpinned");
     }
-    if (lower === "n") {
-      if (tiled?.hovered != null) tiled.next(tiled.hovered);
-      else if (!tiled) say("N works in Mosaic, Dynamic and Grid");
-      return;
-    }
-    if (lower === "b") {
-      if (tiled?.hovered != null) {
-        const id = tiled.hovered;
-        // the center tile has no history, and says nothing, as with N
-        if (!tiled.tiles.find((t) => t.id === id)?.fixed && !tiled.prev(id)) say("no earlier item on this tile");
-      } else if (!tiled) say("B works in Mosaic, Dynamic and Grid");
-      return;
-    }
-    if (lower === "p") {
-      if (tiled?.hovered != null) {
-        const id = tiled.hovered;
-        tiled.togglePin(id);
-        const t = tiled.tiles.find((t) => t.id === id);
-        if (!t?.fixed) say(t?.pinned ? "pinned" : "unpinned");
-      }
-      return;
-    }
+    if (tiled?.hovered == null) return;
+    const id = tiled.hovered;
+    tiled.togglePin(id);
+    const t = tiled.tiles.find((t) => t.id === id);
+    if (!t?.fixed) say(t?.pinned ? "pinned" : "unpinned");
+  }
+
+  /** H: this file mirrored left to right, or back */
+  function flip(m: Media) {
+    if (!flipped.delete(m.path)) flipped.add(m.path);
+    say(flipped.has(m.path) ? "mirrored" : "not mirrored");
+  }
+
+  /** What a key or a mouse button does (binds.ts names the actions). */
+  function perform(a: Action) {
+    if (lightbox && !VIEWER_PASS.has(a)) return;
     const target = lightbox?.media ?? hover;
-    if (lower === "c") return target && !(centered && target.path === centerMedia?.path) ? center(target) : toggleCenter();
-    if (lower === "m" && e.shiftKey) return silenceAll();
-    if (lower === "m" && target) return sound(target);
-    if (lower === "f" && target) return open(target);
-    if (lower === "o" && target && !isUrl(target.path)) {
-      revealItemInDir(target.path).catch((err) => say(String(err)));
-      return;
+    switch (a) {
+      case "pause":
+        if (lightbox) viewer?.toggle();
+        else paused = !paused;
+        return;
+      case "pauseAll":
+        paused = !paused;
+        // every wall follows this one
+        if (link) {
+          link.pause(paused);
+          say(paused ? "all walls paused" : "all walls playing");
+        }
+        return;
+      case "mosaic":
+      case "ribbon":
+      case "cascade":
+      case "dynamic":
+      case "grid":
+      case "stack":
+        return setMode(a);
+      case "more":
+        return changeCount(1);
+      case "fewer":
+        return changeCount(-1);
+      case "up":
+      case "down":
+        return arrow(a === "up", false);
+      case "larger":
+      case "smaller":
+        return arrow(a === "larger", true);
+      case "slower":
+      case "faster":
+        return speed(a === "faster", false);
+      case "slowerStep":
+      case "fasterStep":
+        return speed(a === "fasterStep", true);
+      case "direction":
+        return reverse();
+      case "retile":
+        return retile();
+      case "changes":
+        debug = !debug;
+        return say(debug ? "showing changes" : "hiding changes");
+      case "onTop":
+        s.alwaysOnTop = !s.alwaysOnTop;
+        applyOnTop();
+        link?.onTop(s.alwaysOnTop);
+        return say(s.alwaysOnTop ? "on top of other windows" : "not kept on top");
+      case "help":
+        help = !help;
+        return;
+      case "next":
+        return next();
+      case "prev":
+        return previous();
+      case "pin":
+        return pin();
+      case "flip": {
+        // Stack has one item, wherever the pointer is
+        const m = target ?? stack?.item;
+        if (m) flip(m);
+        return;
+      }
+      case "center":
+        if (target && !(centered && target.path === centerMedia?.path)) center(target);
+        else toggleCenter();
+        return;
+      case "silence":
+        return silenceAll();
+      case "sound":
+        if (target) sound(target);
+        return;
+      case "view":
+        if (lightbox) lightbox = null;
+        else if (target) open(target);
+        return;
+      case "reveal":
+        if (target && !isUrl(target.path)) revealItemInDir(target.path).catch((err) => say(String(err)));
+        return;
+      case "window":
+        toggleWindow();
+        return;
+      case "save":
+        menu = null;
+        naming = stamp();
+        return;
+      case "moveLeft":
+        return moveWall("left");
+      case "moveRight":
+        return moveWall("right");
+      case "moveUp":
+        return moveWall("up");
+      case "moveDown":
+        return moveWall("down");
     }
   }
 
@@ -805,8 +893,8 @@
   /** M: sound on for this item, or off if it has it. Other items keep theirs. */
   function sound(target: Media) {
     if (target.kind === "image") return say("an image has no sound");
-    if (soundMode === "all") return say("every video has sound · Shift+M turns it off");
-    if (soundMode === "newest") return say("the newest video has sound · Shift+M turns it off");
+    if (soundMode === "all") return say("every video has sound" + by("silence", " · ", " turns it off"));
+    if (soundMode === "newest") return say("the newest video has sound" + by("silence", " · ", " turns it off"));
     prune();
     const on = !sounding.has(target.key);
     if (on) sounding.set(target.key, target.path);
@@ -848,7 +936,7 @@
   }
 
   function savedItem(m: Media): SavedItem {
-    return { path: m.path, time: videoTime(m), sound: sounding.has(m.key) };
+    return { path: m.path, time: videoTime(m), sound: sounding.has(m.key), flip: flipped.has(m.path) || undefined };
   }
 
   /** a drawing of the wall now, for the saved walls list */
@@ -977,6 +1065,7 @@
    * files, where they are still available, in their places, with their
    * pins, pans, video times and sound. */
   async function resume(snap: WallSnapshot) {
+    for (const i of [snap.stack, snap.center, ...(snap.tiles ?? []), ...(snap.lanes ?? []).flatMap((l) => l.items)]) if (i?.flip) flipped.add(i.path);
     try {
       if (mode === "stack") {
         const st = snap.stack;
@@ -1150,7 +1239,7 @@
       await sleep(300);
       if (centerLoad) {
         centerMedia = await centerLoad;
-        if (!centerMedia) say(s.center ? "The centered media could not be played." : "No centered media yet: hover an item and press C", 4000);
+        if (!centerMedia) say(s.center ? "The centered media could not be played." : "No centered media yet: hover an item" + by("center", " and press ", ""), 4000);
       }
       // a resumed session: this wall's snapshot, taken once (a later rebuild
       // starts from the queue)
@@ -1185,6 +1274,8 @@
       .then((f) => (alive ? (unfocus = f) : f()))
       .catch(() => {});
     window.addEventListener("keydown", key);
+    window.addEventListener("pointerdown", button);
+    window.addEventListener("wheel", wheel, { passive: false });
     window.addEventListener("resize", resized);
     // walls.rs names each window a Ctrl+Shift+arrow moved; every window hears it
     let unmoved: (() => void) | undefined;
@@ -1209,6 +1300,8 @@
       unfocus?.();
       unmoved?.();
       window.removeEventListener("keydown", key);
+      window.removeEventListener("pointerdown", button);
+      window.removeEventListener("wheel", wheel);
       window.removeEventListener("resize", resized);
       clearInterval(frames);
       clearTimeout(hudTimer);
@@ -1268,7 +1361,7 @@
 
 <div class="wall" class:all-sound={soundMode === "all"} class:hide-cursor={!hudVisible && !help && !menu && naming === null} onpointermove={(e) => (moved(), pressMove(e))} onpointerdown={pressDown} onpointerup={(e) => pressUp(e)} onpointercancel={(e) => pressUp(e, true)} oncontextmenu={contextmenu} role="presentation">
   {#if tiled}
-    <MosaicView ctl={tiled} {s} paused={wallPaused} {audible} {hudVisible} {debug} onhover={(m) => (hover = m)} onopen={open} />
+    <MosaicView ctl={tiled} {s} paused={wallPaused} {audible} flipped={isFlipped} {hudVisible} {debug} onhover={(m) => (hover = m)} onopen={open} />
   {:else if stack}
     <StackView
       ctl={stack}
@@ -1277,13 +1370,14 @@
       {h}
       paused={wallPaused}
       unmuted={!!stack.item && audible(stack.item.key, hover !== null && hover.key === stack.item.key)}
+      flipped={isFlipped}
       {hudVisible}
       onhover={(m) => (hover = m)}
       onopen={open}
     />
   {:else if feed}
     {#key feedGen}
-      <FeedView ctl={feed} {s} paused={wallPaused} {audible} {hudVisible} onhover={(m) => (hover = m)} onopen={open} />
+      <FeedView ctl={feed} {s} paused={wallPaused} {audible} flipped={isFlipped} {hudVisible} onhover={(m) => (hover = m)} onopen={open} />
     {/key}
   {/if}
 
@@ -1293,6 +1387,7 @@
       rect={feed.center}
       paused={wallPaused}
       unmuted={centerKey !== null && audible(centerKey, hover?.key === centerKey)}
+      flip={flipped.has(centerMedia.path)}
       volume={s.volume / 100}
       rate={s.rate}
       ring={hudVisible && hover?.key === centerKey}
@@ -1325,11 +1420,13 @@
         muted={soundMode === "newest" ? !(newest?.key === lightbox.media.key && newestHere()) : !(soundMode === "all" || sounding.has(lightbox.media.key))}
         volume={s.volume}
         rate={s.rate}
+        flipped={flipped.has(lightbox.media.path)}
         chrome={hudVisible}
         noBars={s.hideViewerBars}
         noControls={s.hideViewerControls}
         onclose={() => (lightbox = null)}
         onsound={() => lightbox && sound(lightbox.media)}
+        onflip={() => lightbox && flip(lightbox.media)}
         onvolume={(v) => (s.volume = v)}
       />
     {/key}

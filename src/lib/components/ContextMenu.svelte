@@ -6,6 +6,8 @@
   import { isUrl } from "$lib/api";
   import type { Media } from "$lib/queue.svelte";
   import { I } from "$lib/icons";
+  import { keyText, type Action } from "$lib/binds";
+  import { settings } from "$lib/settings.svelte";
   import CenterIcon from "./CenterIcon.svelte";
 
   export type MenuAction = "reveal" | "open" | "center" | "uncenter" | "prev" | "next" | "stack" | "remove" | "hide";
@@ -82,6 +84,11 @@
   });
 </script>
 
+{#snippet key(a: Action)}
+  {@const k = keyText(settings.s.binds, a)}
+  {#if k}<kbd>{k}</kbd>{/if}
+{/snippet}
+
 <div
   bind:this={el}
   bind:clientWidth={w}
@@ -98,18 +105,18 @@
     <span class="dim">{media.w}×{media.h}</span>
   </div>
   <button role="menuitem" disabled={remote} onclick={() => pick("reveal")}>
-    <span class="nf">{I.folderOpen}</span>Show in Explorer<kbd>O</kbd>
+    <span class="nf">{I.folderOpen}</span>Show in Explorer{@render key("reveal")}
   </button>
   <button role="menuitem" onclick={() => pick("open")}>
     <span class="nf">{I.external}</span>Open in default app
   </button>
   {#if centered}
     <button role="menuitem" onclick={() => pick("uncenter")}>
-      <span class="ci"><CenterIcon /></span>Stop centering it<kbd>C</kbd>
+      <span class="ci"><CenterIcon /></span>Stop centering it{@render key("center")}
     </button>
   {:else}
     <button role="menuitem" onclick={() => pick("center")}>
-      <span class="ci"><CenterIcon /></span>Make it the centered media<kbd>C</kbd>
+      <span class="ci"><CenterIcon /></span>Make it the centered media{@render key("center")}
     </button>
   {/if}
   <button role="menuitem" onclick={() => pick("stack")}>
@@ -118,10 +125,10 @@
   {#if steps}
     <hr />
     <button role="menuitem" disabled={!steps.back} onclick={() => pick("prev")}>
-      <span class="nf">{I.stepBackward}</span>Previous item<kbd>B</kbd>
+      <span class="nf">{I.stepBackward}</span>Previous item{@render key("prev")}
     </button>
     <button role="menuitem" onclick={() => pick("next")}>
-      <span class="nf">{I.stepForward}</span>Next item<kbd>N</kbd>
+      <span class="nf">{I.stepForward}</span>Next item{@render key("next")}
     </button>
   {/if}
   <hr />

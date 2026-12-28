@@ -10,6 +10,8 @@
   import { onMount } from "svelte";
   import type { Media } from "$lib/queue.svelte";
   import { I } from "$lib/icons";
+  import { keyText, keysOf, type Action } from "$lib/binds";
+  import { settings } from "$lib/settings.svelte";
   import { followVideo } from "$lib/audiosync";
   import { Fingers, type Step } from "$lib/touch";
 
@@ -21,6 +23,8 @@
     /** 0-100 */
     volume: number;
     rate: number;
+    /** mirrored left to right */
+    flipped: boolean;
     /** the controls are shown (the pointer moved a moment ago) */
     chrome: boolean;
     /** the top bar and the key list never show (Preferences); the keys still work */
@@ -29,10 +33,11 @@
     noControls?: boolean;
     onclose: () => void;
     onsound: () => void;
+    onflip: () => void;
     onvolume: (v: number) => void;
   }
 
-  let { media, time, muted, volume, rate, chrome, noBars = false, noControls = false, onclose, onsound, onvolume }: Props = $props();
+  let { media, time, muted, volume, rate, flipped, chrome, noBars = false, noControls = false, onclose, onsound, onflip, onvolume }: Props = $props();
 
   const MAX_ZOOM = 16;
   const MARGIN = 28;
@@ -54,7 +59,6 @@
    * three quarters. Counting on (270° to 360°) keeps every turn one quarter
    * forward. */
   let turns = $state(0);
-  let flipped = $state(false);
   /** shown in the bar; the live value is `z` */
   let zoomShown = $state(1);
 
@@ -215,7 +219,14 @@
     else zoomAt(Math.max(2.5, actual()), e.clientX, e.clientY, true);
   }
 
-  function toggle() {
+  /** " (M)": the key of one of the wall's actions, for a button's tooltip */
+  function by(a: Action): string {
+    const k = keyText(settings.s.binds, a);
+    return k && ` (${k})`;
+  }
+
+  /** play or pause the video */
+  export function toggle() {
     if (!video) return;
     if (video.paused) video.play().catch(() => {});
     else video.pause();
@@ -232,12 +243,12 @@
     reset(false);
   }
 
-  /** Keys while the viewer is open. Returns true when the key was used here. */
+  /** The viewer's own keys. Returns true when the key was used here. The
+   * wall's keys that also work here (sound, mirror, close, ...) are in Wall. */
   export function key(e: KeyboardEvent): boolean {
     const k = e.key;
     const lower = k.toLowerCase();
-    if (k === "Escape" || lower === "f") onclose();
-    else if (k === " ") toggle();
+    if (k === " ") toggle();
     else if (k === "ArrowLeft") seekBy(e.shiftKey ? -1 : -5);
     else if (k === "ArrowRight") seekBy(e.shiftKey ? 1 : 5);
     else if (k === "ArrowUp") onvolume(Math.min(100, volume + 5));
@@ -253,7 +264,7 @@
       if (z > 1.001) reset();
       else zoomAt(actual(), ...middle(), true);
     } else if (lower === "r") turn();
-    else if (lower === "x") flipped = !flipped;
+    else if (lower === "x") onflip();
     else return false;
     e.preventDefault();
     return true;
@@ -348,6 +359,12 @@
   }
 </script>
 
+{#snippet hint(acts: Action[], does: string)}
+  {#if acts.every((a) => keysOf(settings.s.binds, a).length)}
+    <span>{#each acts as a}<kbd>{keyText(settings.s.binds, a)}</kbd>{/each} {does}</span>
+  {/if}
+{/snippet}
+
 <div class="viewer" class:bare={!bars} role="presentation">
   <div
     class="stage"
@@ -395,7 +412,7 @@
       {#if zoomShown > 1.001}<span class="dim">{zoomShown.toFixed(zoomShown < 10 ? 1 : 0)}×</span>{/if}
       <span class="spacer"></span>
       <button class="tool nf" title="Turn a quarter (R)" onclick={turn}>{I.rotate}</button>
-      <button class="tool nf" title="Mirror (X)" class:lit={flipped} onclick={() => (flipped = !flipped)}>{I.flip}</button>
+      <button class="tool nf" title="Mirror{by('flip')}" class:lit={flipped} onclick={onflip}>{I.flip}</button>
       <button class="tool nf" title="Fit the screen (0)" disabled={zoomShown <= 1.001} onclick={() => reset()}>{I.compress}</button>
       <button class="tool nf close" title="Close (Esc)" onclick={onclose}>{I.close}</button>
     </div>
@@ -422,7 +439,7 @@
           aria-label="Position"
         />
         <span class="time">{clock(length)}</span>
-        <button class="tool nf" class:lit={!muted} title={muted ? "Sound on (M)" : "Sound off (M)"} onclick={onsound}>{muted ? I.mute : I.volume}</button>
+        <button class="tool nf" class:lit={!muted} title={(muted ? "Sound on" : "Sound off") + by("sound")} onclick={onsound}>{muted ? I.mute : I.volume}</button>
         <input
           class="seek vol"
           type="range"
@@ -444,13 +461,13 @@
       <span><kbd>Z</kbd> actual size</span>
       <span><kbd>0</kbd> fit</span>
       <span><kbd>R</kbd> turn</span>
-      <span><kbd>X</kbd> mirror</span>
+      {@render hint(["flip"], "mirror")}
       {#if isVideo}
         <span><kbd>Space</kbd> play</span>
         <span><kbd>←</kbd><kbd>→</kbd> 5 s</span>
         <span><kbd>,</kbd><kbd>.</kbd> frame</span>
-        <span><kbd>[</kbd><kbd>]</kbd> speed</span>
-        <span><kbd>M</kbd> sound</span>
+        {@render hint(["slower", "faster"], "speed")}
+        {@render hint(["sound"], "sound")}
       {/if}
       <span><kbd>Esc</kbd> close</span>
     </div>

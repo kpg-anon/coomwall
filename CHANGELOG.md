@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Your own keys and mouse buttons** (Preferences → Keyboard → **Change keys**): give any action on the wall another key, the middle, back or forward mouse button, or the wheel, also with `Ctrl`, `Alt` or `Shift`. For example, the forward button for the next item and the back button for the previous one. An action can have several keys, and each can be removed. Nothing changes until you add one; only `Esc` is fixed. The key list, the bottom bar and the menus show the keys as you set them.
+- **Mirror** (`H`): flips the item under the pointer left to right, on the wall in every mode and in the viewer; `H` again flips it back. The file stays mirrored wherever it shows until you go back to setup, and a saved or resumed wall keeps it.
+
+### Changed
+- `H` no longer opens the key list. `Shift`+`H` and `?` do. In the viewer, `X` still mirrors as well.
+- With the key list open over the viewer, `Esc` closes the list first.
+
+### Fixed
+- The key list on the wall could not be scrolled: the pointer went through it to the wall, so the wheel did nothing or zoomed the open item, and clicking its scroll bar twice opened the item behind it. The wheel, the scroll bar and a finger now scroll it.
+
 ## [1.0.5] — 2026-11-25
 
 ### Added

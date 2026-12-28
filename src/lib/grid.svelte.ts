@@ -311,7 +311,7 @@ export class GridController implements TileWall {
    * grid's layout, like one drawn in setup. */
   async resizeTile(id: number, grow: boolean): Promise<string | null> {
     const tile = this.tiles.find((t) => t.id === id && !t.leaving);
-    if (!tile?.pinned) return "pin a tile (P) to change its size";
+    if (!tile?.pinned) return "pin a tile to change its size";
     const { gridCols: cols, gridRows: rows } = this.s;
     const cell = this.bounds.w / cols / (this.bounds.h / rows);
     const span = this.spanOf(tile.rect);
@@ -319,7 +319,7 @@ export class GridController implements TileWall {
     if (this.center) {
       // the block the layout really uses: gridWithCenter widens it over merges it touches
       const placed = this.layout().center;
-      if (!centerBlock(cols, rows, GRID_CENTER_SIZE, this.center.aspect, cell) || !placed) return "with centered media this grid is split finer; turn the center off (C) to change tile sizes";
+      if (!centerBlock(cols, rows, GRID_CENTER_SIZE, this.center.aspect, cell) || !placed) return "with centered media this grid is split finer; turn the center off to change tile sizes";
       keep.push(this.spanOf(placed));
     }
     const { c, r, w, h } = span;

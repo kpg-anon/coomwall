@@ -52,6 +52,11 @@ export function installAppFeel(): () => void {
     if (b) e.preventDefault();
   };
 
+  // the mouse's back and forward buttons: history, as Alt+Left and Alt+Right
+  const side = (e: MouseEvent) => {
+    if (e.button === 3 || e.button === 4) e.preventDefault();
+  };
+
   // dragging an image or link out of the window
   const drag = (e: DragEvent) => {
     if (!typing(e.target)) e.preventDefault();
@@ -69,12 +74,16 @@ export function installAppFeel(): () => void {
   window.addEventListener("contextmenu", menu);
   window.addEventListener("keydown", key, true);
   window.addEventListener("pointerdown", down, true);
+  window.addEventListener("mousedown", side, true);
+  window.addEventListener("mouseup", side, true);
   window.addEventListener("dragstart", drag, true);
   window.addEventListener("focusin", focus, true);
   return () => {
     window.removeEventListener("contextmenu", menu);
     window.removeEventListener("keydown", key, true);
     window.removeEventListener("pointerdown", down, true);
+    window.removeEventListener("mousedown", side, true);
+    window.removeEventListener("mouseup", side, true);
     window.removeEventListener("dragstart", drag, true);
     window.removeEventListener("focusin", focus, true);
   };

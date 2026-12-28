@@ -13,6 +13,7 @@ Everything the README leaves out: each mode's settings, every key, the preferenc
 - [Right-click on an item](#right-click-on-an-item)
 - [Touchscreen](#touchscreen)
 - [Keys on the wall](#keys-on-the-wall)
+- [Your own keys and mouse buttons](#your-own-keys-and-mouse-buttons)
 - [Graphics adapter](#graphics-adapter)
 - [Color](#color)
 - [How Mosaic stays still](#how-mosaic-stays-still)
@@ -25,7 +26,7 @@ Everything the README leaves out: each mode's settings, every key, the preferenc
 
 **Pick a mode** and its numbers: tiles and stillness for Mosaic, rows or columns plus direction and speed for the feeds, the layout for Grid, panes and a file or link for Stack. In the right-hand column, turn on **Centered media** and choose its file and size if you want one. What to show is at the top of that column: **Show** (videos, images or both), **Shape** (portrait or landscape only), **Size** (skip files whose shorter side is under 480, 720 or 1080 px) and **Order** (shuffle, newest first by file date, or folder order).
 
-The right-hand column also holds playback speed, image duration, a maximum video length (up to 10 minutes; longer videos are skipped in every mode; 0 = no limit), looping short clips, gap and crop limit. The cog at the top right opens **Preferences**, in tabs (General, Behavior, Keyboard, Grid, System): theme, what happens under the pointer, when the wall pauses by itself, controls hide time, hiding the top and bottom bars (on the wall, in the viewer) and the viewer's video controls, volume, keeping the wall on top, graphics adapter, color, the speed keys, and a list of every key. Every setting is remembered. Hovering a setting's name (dotted underline) shows what it does. A slider or choice that is not at its default shows a small ↺ beside it that puts the default back, and Preferences has **Restore defaults** for everything in it.
+The right-hand column also holds playback speed, image duration, a maximum video length (up to 10 minutes; longer videos are skipped in every mode; 0 = no limit), looping short clips, gap and crop limit. The cog at the top right opens **Preferences**, in tabs (General, Behavior, Keyboard, Grid, System): theme, what happens under the pointer, when the wall pauses by itself, controls hide time, hiding the top and bottom bars (on the wall, in the viewer) and the viewer's video controls, volume, keeping the wall on top, graphics adapter, color, the speed keys, and a list of every key, where they can be changed. Every setting is remembered. Hovering a setting's name (dotted underline) shows what it does. A slider or choice that is not at its default shows a small ↺ beside it that puts the default back, and Preferences has **Restore defaults** for everything in it.
 
 Everything on the setup page has a fixed place: picking another mode changes only what is in the mode's settings box, never where anything else is. In a larger window the cards and that box grow; at the default 1180×820 everything fits without scrolling. **Reset**, at the top of Mode (with a wall on each display, next to the display tabs), puts the mode and every mode's settings, Show / Shape / Size, and Centered media (off, and its size) back to their defaults on every display; click it twice. It keeps your folders, the chosen centered file, Stack's file or link, and Playback and Layout. In a window narrower than 1100 px (a display turned upright gives about 960) the right-hand column goes under the main one. In a window too short for the page, the page scrolls and the Start button stays at the bottom of the window. The version is shown next to the name.
 
@@ -80,7 +81,7 @@ In Mosaic and Dynamic the size you set is the largest it will be. With few tiles
 | `,` `.` | one frame back or forward while paused |
 | `↑` `↓` | volume |
 | `M` | sound on or off for this item · `Shift`+`M`: sound off for every item |
-| `R` · `X` | turn a quarter · mirror |
+| `R` · `H` or `X` | turn a quarter · mirror |
 | `Esc`, `F`, click outside | close |
 
 ## A wall on each display
@@ -164,6 +165,7 @@ A pinch never zooms the page itself.
 | `Shift`+drag | move the picture inside a pinned tile or the center tile, when it is cropped or zoomed · `Shift`+double-click centers it and drops the zoom. Position and zoom are kept until the tile shows another item, and saved with the wall |
 | `M` | sound on or off for the item under the pointer; any number of items can have sound (see [Sound](#sound)) |
 | `Shift` `M` | sound off for every item, on every wall (with **Every video** or **Newest video**, until the next start) |
+| `H` | mirror it left to right, or back. The file stays mirrored wherever it shows until you go back to setup, and a saved wall keeps it |
 | `F`, double-click | view it whole: zoom and pan |
 | `C` | play it in the center · on the center item, or with nothing under the pointer: center off or on |
 | `O` | show the file in Explorer |
@@ -174,10 +176,24 @@ A pinch never zooms the page itself.
 | `Ctrl` `S` | save the wall under a name (a field opens with the date and time; `Enter` saves, `Esc` cancels). With a wall on each display, every wall is saved together. Saving under a name already used replaces that save |
 | `R` | lay the wall out again · Grid: new items · feeds: refill · Stack: turn the panes |
 | `G` | outline each Mosaic change as it happens |
-| `?` | all keys |
+| `?`, `Shift` `H` | all keys |
 | `Esc` | back to setup |
 
 The interface only appears while the pointer moves, and hides again after 2.2 s (Preferences → **Controls hide after**, 0.5–10 s). Otherwise the screen is media only. Preferences → Behavior → **Hide** has three checkboxes. **The wall's top and bottom bars**: they never appear; only the pointer, messages and the `?` key list do, and `Esc` goes back to setup. **The viewer's top and bottom bars**: the viewer (`F`) shows no name, tools or key list. **The viewer's video controls**: no play, seek, time or sound bar. With both viewer boxes on, the viewer shows the item and nothing else; its keys still work.
+
+## Your own keys and mouse buttons
+
+The keys above are the defaults. Preferences → Keyboard → **Change keys** lists every action with its keys:
+
+- **+** waits for a key, the middle, back or forward mouse button, or a turn of the wheel, also with `Ctrl`, `Alt` or `Shift`, and adds it to the action. `Esc` cancels.
+- Click a key to remove it. The round arrow puts an action's default keys back.
+- A key does one thing: giving it to one action takes it from the action that had it, and the dialog says so.
+
+For the next and previous item on the mouse: **+** beside **Next item**, press the forward button, then **+** beside **Previous item** and press the back button. On the wall they act on the tile under the pointer, as `N` and `B` do.
+
+- `Esc`, the left and right mouse buttons and `Shift`+wheel keep their use and cannot be changed.
+- In the viewer its own keys (zoom, seek, turn) come first and the wheel always zooms. Of the wall's actions, those about the open item or the app work there: mirror, sound, pause, speed, Show in Explorer, and so on. Next and previous item do not.
+- Many mouse programs can make a button send a key such as `F13`; that works too.
 
 ## Graphics adapter
 

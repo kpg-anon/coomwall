@@ -15,6 +15,7 @@
     gap: number;
     paused: boolean;
     unmuted: boolean;
+    flip: boolean;
     volume: number;
     rate: number;
     ring: boolean;
@@ -24,7 +25,7 @@
     onopen: (m: Media) => void;
   }
 
-  let { item, axis, cross, paused, unmuted, volume, rate, ring, seekbar = false, onenter, onleave, onopen }: Props = $props();
+  let { item, axis, cross, paused, unmuted, flip, volume, rate, ring, seekbar = false, onenter, onleave, onopen }: Props = $props();
 
   let el = $state<HTMLDivElement>();
   let inView = $state(false);
@@ -72,6 +73,7 @@
     <MediaView
       media={item.media}
       muted={!unmuted}
+      {flip}
       {volume}
       {rate}
       paused={paused || !inView}

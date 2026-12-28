@@ -14,6 +14,8 @@
     position?: { x: number; y: number };
     /** zoomed in this far (1: not zoomed), about the same point as `position` */
     zoom?: number;
+    /** mirrored left to right, about the middle of the box */
+    flip?: boolean;
     muted?: boolean;
     volume?: number;
     rate?: number;
@@ -35,6 +37,7 @@
     fit = "cover",
     position,
     zoom = 1,
+    flip = false,
     muted = true,
     volume = 0.6,
     rate = 1,
@@ -52,8 +55,16 @@
   // of the box) keeps that point still, so the zoomed item still covers the
   // box for any position from 0 to 100%: the item's edge moves to
   // (T - z*M) * x%, which is <= 0 whenever z*M >= T.
-  const transform = $derived(zoom > 1.001 ? `scale(${zoom})` : undefined);
-  const origin = $derived(zoom > 1.001 ? (objectPosition ?? "50% 50%") : undefined);
+  // Mirrored, the same picture has to come out reversed about the middle of
+  // the box: x goes to T - (O + z(x - O)) with O = T * p, which is a scale of
+  // -z about T(1 + p(z - 1)) / (1 + z).
+  const zoomed = $derived(zoom > 1.001);
+  const transform = $derived(flip ? `scale(${-zoom}, ${zoom})` : zoomed ? `scale(${zoom})` : undefined);
+  const origin = $derived.by(() => {
+    const { x, y } = position ?? { x: 50, y: 50 };
+    if (flip) return `${(100 + x * (zoom - 1)) / (1 + zoom)}% ${y}%`;
+    return zoomed ? `${x}% ${y}%` : undefined;
+  });
 
   let video = $state<HTMLVideoElement>();
   let image = $state<HTMLImageElement>();

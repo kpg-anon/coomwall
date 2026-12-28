@@ -13,6 +13,7 @@
     rect: Rect;
     paused: boolean;
     unmuted: boolean;
+    flip: boolean;
     volume: number;
     rate: number;
     ring: boolean;
@@ -22,7 +23,7 @@
     onopen: (m: Media) => void;
   }
 
-  let { media, rect, paused, unmuted, volume, rate, ring, seekbar = false, onenter, onleave, onopen }: Props = $props();
+  let { media, rect, paused, unmuted, flip, volume, rate, ring, seekbar = false, onenter, onleave, onopen }: Props = $props();
 
   let shown = $state(false);
 </script>
@@ -41,7 +42,7 @@
   role="presentation"
 >
   {#key media.key}
-    <MediaView {media} muted={!unmuted} {volume} {rate} {paused} loop onready={() => (shown = true)} {seekbar} />
+    <MediaView {media} muted={!unmuted} {flip} {volume} {rate} {paused} loop onready={() => (shown = true)} {seekbar} />
   {/key}
   {#if unmuted && media.kind === "video"}<span class="badge sound-mark nf">{I.volume}</span>{/if}
 </div>

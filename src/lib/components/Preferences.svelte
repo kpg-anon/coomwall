@@ -12,6 +12,7 @@
   import { settings, DEFAULTS, parseRates } from "$lib/settings.svelte";
   import { api, type Adapter, type GpuInfo } from "$lib/api";
   import { wallKeys } from "$lib/keys";
+  import { ACTIONS, actionName, addKey, caps, isCustom, keyBind, keymap, keysOf, keyText, mouseBind, removeKey, resetKeys, wheelBind, type Action } from "$lib/binds";
   import { THEMES } from "$lib/themes";
   import { I } from "$lib/icons";
   import Range from "./Range.svelte";
@@ -22,23 +23,45 @@
   const TABS: { id: Tab; name: string; icon: string; what: string }[] = [
     { id: "general", name: "General", icon: I.desktop, what: "Theme and the wall's window" },
     { id: "behavior", name: "Behavior", icon: I.th, what: "What the wall does under the pointer, when it pauses, its controls and sound" },
-    { id: "keyboard", name: "Keyboard", icon: I.keyboard, what: "The playback speed keys, and every key on the wall" },
+    { id: "keyboard", name: "Keyboard", icon: I.keyboard, what: "The playback speed keys, and every key and mouse button on the wall" },
     { id: "grid", name: "Grid", icon: I.thLarge, what: "How closely media must fit Grid cells" },
     { id: "system", name: "System", icon: I.cog, what: "Graphics card, color handling, yt-dlp" },
   ];
   let tab = $state<Tab>(lastTab);
 
   /** what "Restore defaults" puts back: everything in this dialog */
-  const PREF_KEYS = ["theme", "hoverPause", "hoverHold", "sound", "pauseBehindViewer", "pauseUnfocused", "alwaysOnTop", "windowed", "hudSeconds", "hideBars", "hideViewerBars", "hideViewerControls", "volume", "gpu", "color", "rateKeys", "rateList", "gridFitCrop", "ytdlCookies", "autoUpdateCheck"] as const;
+  const PREF_KEYS = ["theme", "hoverPause", "hoverHold", "sound", "pauseBehindViewer", "pauseUnfocused", "alwaysOnTop", "windowed", "hudSeconds", "hideBars", "hideViewerBars", "hideViewerControls", "volume", "gpu", "color", "rateKeys", "rateList", "binds", "gridFitCrop", "ytdlCookies", "autoUpdateCheck"] as const;
   let winH = $state(800);
   const changedAny = $derived(PREF_KEYS.some((k) => JSON.stringify(s[k]) !== JSON.stringify(DEFAULTS[k])));
 
   function restoreDefaults() {
     for (const k of PREF_KEYS) (s as any)[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
     rateText = s.rateList.join(", ");
+    bindNote = "";
   }
 
   const s = settings.s;
+  /** Keyboard tab: the key list shows buttons to change the keys */
+  let editing = $state(false);
+  /** the action whose new key is awaited */
+  let waiting = $state<Action | null>(null);
+  let bindNote = $state("");
+
+  function wait(a: Action) {
+    waiting = a;
+    bindNote = "";
+  }
+
+  /** the key, button or wheel turn that came while waiting */
+  function bindTo(key: string) {
+    const a = waiting;
+    waiting = null;
+    if (!a) return;
+    // only an exact match loses it: Shift+N does what N does until it is bound
+    const had = keymap(s.binds).get(key);
+    s.binds = addKey(s.binds, a, key);
+    if (had && had !== a) bindNote = `${caps(key).join("+")} was "${actionName(had)}"${keysOf(s.binds, had).length ? "." : ", which now has no key."}`;
+  }
   let gpu = $state.raw<GpuInfo | null>(null);
   /** System tab: the links cache, and the tools links need */
   let linksMB = $state<number | null>(null);
@@ -94,6 +117,14 @@
     api.toolsInfo().then((t) => (tools = t)).catch(() => {});
     api.launchColor().then((c) => (launchColor = c)).catch(() => {});
     const key = (e: KeyboardEvent) => {
+      if (waiting) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const bind = keyBind(e);
+        if (e.key === "Escape") waiting = null;
+        else if (bind) bindTo(bind);
+        return;
+      }
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -101,11 +132,37 @@
     };
     // capture: before Setup's own keys, which this dialog covers
     window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
+    const press = (e: PointerEvent) => {
+      if (!waiting) return;
+      const bind = mouseBind(e);
+      if (!bind) return void (waiting = null); // a click elsewhere: no new key
+      e.preventDefault();
+      e.stopPropagation();
+      bindTo(bind);
+    };
+    const wheel = (e: WheelEvent) => {
+      if (!waiting) return;
+      e.preventDefault();
+      const bind = wheelBind(e);
+      if (bind) bindTo(bind);
+      else if (e.shiftKey) bindNote = "Shift+wheel stays the zoom of pinned and centered tiles.";
+    };
+    window.addEventListener("pointerdown", press, true);
+    window.addEventListener("wheel", wheel, { capture: true, passive: false });
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("pointerdown", press, true);
+      window.removeEventListener("wheel", wheel, true);
+    };
   });
 </script>
 
 <svelte:window bind:innerHeight={winH} />
+
+{#snippet key(a: Action)}
+  {@const k = keyText(s.binds, a)}
+  {#if k}<kbd>{k}</kbd>{/if}
+{/snippet}
 
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && onclose()} role="presentation">
   <!-- the height is set in px: a percentage of the backdrop resolved against
@@ -123,7 +180,7 @@
     <div class="body">
       <nav class="tabs" aria-label="Preferences">
         {#each TABS as tb (tb.id)}
-          <button class="tab" class:on={tab === tb.id} onclick={() => (tab = lastTab = tb.id)}>
+          <button class="tab" class:on={tab === tb.id} onclick={() => ((tab = lastTab = tb.id), (waiting = null))}>
             <span class="nf">{tb.icon}</span>{tb.name}
           </button>
         {/each}
@@ -145,11 +202,11 @@
           <section>
             <span class="sec-title">Window</span>
             <label class="check">
-              <input type="checkbox" bind:checked={s.alwaysOnTop} /><span title="The wall stays above every other window, even one you click on. T on the wall turns it on or off.">Keep the wall above other windows <kbd>T</kbd></span>
+              <input type="checkbox" bind:checked={s.alwaysOnTop} /><span title="The wall stays above every other window, even one you click on. A key on the wall turns it on or off.">Keep the wall above other windows {@render key("onTop")}</span>
             </label>
             <span class="note">Off: another program you bring to the front stays in front of the wall.</span>
             <label class="check">
-              <input type="checkbox" bind:checked={s.windowed} /><span title="The wall opens in a normal window with a title bar, which you can move and resize, instead of filling the display. With a wall on each display, each one is a window on its display. F11 on a running wall switches it between a window and fullscreen.">Run the wall in a window <kbd>F11</kbd></span>
+              <input type="checkbox" bind:checked={s.windowed} /><span title="The wall opens in a normal window with a title bar, which you can move and resize, instead of filling the display. With a wall on each display, each one is a window on its display. F11 on a running wall switches it between a window and fullscreen.">Run the wall in a window {@render key("window")}</span>
             </label>
           </section>
           <section>
@@ -190,7 +247,7 @@
             <span class="sec-title">Pause the wall</span>
             <div class="checks">
               <label class="check">
-                <input type="checkbox" bind:checked={s.pauseBehindViewer} /><span title="While you view one item whole (F or a double-click), everything else on the wall pauses.">While one item is open whole <kbd>F</kbd></span>
+                <input type="checkbox" bind:checked={s.pauseBehindViewer} /><span title="While you view one item whole (F or a double-click), everything else on the wall pauses.">While one item is open whole {@render key("view")}</span>
               </label>
               <label class="check">
                 <input type="checkbox" bind:checked={s.pauseUnfocused} /><span title="The wall pauses when you switch to another program, and plays again when you come back.">While another app is active</span>
@@ -204,13 +261,13 @@
                 <input type="checkbox" bind:checked={s.hideBars} /><span title="The bars at the top and bottom of the wall never appear, also when the pointer moves. Messages, the ? key list and the pointer still show. Esc goes back to setup.">The wall's top and bottom bars</span>
               </label>
               <label class="check">
-                <input type="checkbox" bind:checked={s.hideViewerBars} /><span title="While one item is open whole (F or a double-click), the bar with its name and tools and the key list at the bottom never appear. The video controls are a separate setting. Esc closes the viewer.">The viewer's top and bottom bars <kbd>F</kbd></span>
+                <input type="checkbox" bind:checked={s.hideViewerBars} /><span title="While one item is open whole (F or a double-click), the bar with its name and tools and the key list at the bottom never appear. The video controls are a separate setting. Esc closes the viewer.">The viewer's top and bottom bars {@render key("view")}</span>
               </label>
               <label class="check">
                 <input type="checkbox" bind:checked={s.hideViewerControls} /><span title="While a video is open whole (F or a double-click), its play, seek, time and sound controls never appear. The keys still work: Space plays, the arrows seek, M turns sound on or off.">The viewer's video controls</span>
               </label>
             </div>
-            {#if s.hideBars || s.hideViewerBars || s.hideViewerControls}<span class="note">The keys still work: <kbd>Esc</kbd> goes back, <kbd>?</kbd> on the wall lists them.</span>{/if}
+            {#if s.hideBars || s.hideViewerBars || s.hideViewerControls}<span class="note">The keys still work: <kbd>Esc</kbd> goes back{#if keyText(s.binds, "help")}, {@render key("help")} on the wall lists them{/if}.</span>{/if}
           </section>
           <section>
             <span class="sec-title">On the wall</span>
@@ -242,8 +299,8 @@
             <span class="sec-title">Playback speed keys</span>
             <div class="speed-keys">
               <Segmented
-                label="[ and ]"
-                title="What [ and ] do on the wall: step through a list of speeds, or change the speed by 0.05 at a time."
+                label="{keyText(s.binds, 'slower') || 'Slower'} and {keyText(s.binds, 'faster') || 'faster'}"
+                title="What the two playback speed keys do on the wall: step through a list of speeds, or change the speed by 0.05 at a time."
                 bind:value={s.rateKeys}
                 def={DEFAULTS.rateKeys}
                 options={[
@@ -259,24 +316,56 @@
                   onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                   spellcheck="false"
                   aria-label="Speeds the keys step through"
-                  title="The speeds, comma separated. [ steps to the next slower one, ] to the next faster."
+                  title="The speeds, comma separated. The keys step to the next slower or the next faster one."
                 />
-                <span class="note">The speeds <kbd>[</kbd> and <kbd>]</kbd> step through, comma separated. <kbd>Shift</kbd> moves by 0.05.</span>
+                <span class="note">The speeds the keys step through, comma separated. <kbd>Shift</kbd> moves by 0.05.</span>
               {:else}
                 <span class="note"><kbd>Shift</kbd> moves by 0.25.</span>
               {/if}
             </div>
           </section>
           <section>
-            <span class="sec-title">Keys on the wall</span>
+            <div class="keys-head">
+              <span class="sec-title">Keys on the wall</span>
+              <button class="restart" onclick={() => ((editing = !editing), (waiting = null), (bindNote = ""))}>
+                <span class="nf">{editing ? I.check : I.keyboard}</span>{editing ? "Done" : "Change keys"}
+              </button>
+            </div>
+            {#if editing}
+            <span class="note binds-note">
+              <kbd>+</kbd> adds a key, a mouse button (middle, back or forward) or the wheel to an action, also with <kbd>Ctrl</kbd>, <kbd>Alt</kbd> or <kbd>Shift</kbd>; click a key to remove it. <kbd>Esc</kbd> always goes back.
+            </span>
+            <div class="binds">
+              {#each ACTIONS as a (a.id)}
+                <span class="b-name">{a.name}</span>
+                <div class="b-keys">
+                  {#each keysOf(s.binds, a.id) as k (k)}
+                    <button class="b-key" title="Remove this key" onclick={() => ((s.binds = removeKey(s.binds, a.id, k)), (bindNote = ""))}>
+                      {#each caps(k) as c}<kbd>{c}</kbd>{/each}<span class="nf">{I.close}</span>
+                    </button>
+                  {/each}
+                  {#if waiting === a.id}
+                    <span class="b-wait">press a key or mouse button, or turn the wheel · Esc cancels</span>
+                  {:else}
+                    <button class="b-add nf" title="Add a key or mouse button" aria-label="Add a key for: {a.name}" onclick={() => wait(a.id)}>{I.plus}</button>
+                  {/if}
+                  {#if isCustom(s.binds, a.id) && waiting !== a.id}
+                    <button class="b-add nf" title="Back to the default" aria-label="Default keys for: {a.name}" onclick={() => ((s.binds = resetKeys(s.binds, a.id)), (bindNote = ""))}>{I.undo}</button>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+            {#if bindNote}<div class="note warn binds-said" role="status">{bindNote}</div>{/if}
+            {:else}
             <dl class="keys">
-              {#each wallKeys(s.rateKeys, s.rateList) as row}
+              {#each wallKeys(s.rateKeys, s.rateList, s.binds) as row}
                 <dt>
-                  {#each row.keys as k}{#if k === "–"}–{:else}<kbd>{k}</kbd>{/if}{" "}{/each}{#if row.also}{row.keys.length ? "/ " : ""}{row.also}{/if}
+                  {#each row.keys as k}{#if "text" in k}{k.text}{:else}<kbd>{k.key}</kbd>{/if}{" "}{/each}{#if row.also}{row.keys.length ? "/ " : ""}{row.also}{/if}
                 </dt>
                 <dd>{row.does}</dd>
               {/each}
             </dl>
+            {/if}
           </section>
         {:else if tab === "grid"}
           <section>
@@ -683,9 +772,75 @@
   .speed-keys .note {
     flex-basis: 100%;
   }
-  .keys {
+  .keys-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .binds-note {
+    display: block;
+    margin: 0 0 12px;
+    line-height: 1.7;
+  }
+  .binds {
     display: grid;
     grid-template-columns: max-content 1fr;
+    align-items: center;
+    gap: 5px 16px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .b-keys {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    min-height: 24px;
+  }
+  .b-key,
+  .b-add {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 22px;
+    padding: 0 5px;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .b-key .nf {
+    font-size: 9px;
+    margin-left: 2px;
+  }
+  .b-key:hover {
+    border-color: var(--red);
+    color: var(--red);
+  }
+  .b-add {
+    border-color: var(--border);
+  }
+  .b-add:hover {
+    border-color: var(--purple);
+    color: var(--text-primary);
+  }
+  .b-wait {
+    color: var(--purple);
+  }
+  /* in view wherever the list is scrolled to */
+  .binds-said {
+    position: sticky;
+    bottom: 0;
+    padding: 7px 10px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+  }
+  .keys {
+    display: grid;
+    grid-template-columns: fit-content(230px) 1fr;
     gap: 6px 14px;
     margin: 0;
     font-size: 12px;
@@ -693,6 +848,8 @@
   .keys dt {
     text-align: right;
     color: var(--text-muted);
+  }
+  .keys kbd {
     white-space: nowrap;
   }
   .keys dd {

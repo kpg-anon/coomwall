@@ -6,6 +6,7 @@
   import type { Media } from "$lib/queue.svelte";
   import { MODE_NAMES, settings, type Mode } from "$lib/settings.svelte";
   import { wallKeys } from "$lib/keys";
+  import { keyText, type Action } from "$lib/binds";
   import CenterIcon from "./CenterIcon.svelte";
 
   interface Props {
@@ -45,20 +46,26 @@
     return i > 0 ? name.slice(i + 1).toLowerCase() : "";
   }
 
-  const KEYS: [string, string][] = [
-    ["Space", "pause"],
-    ["+ −", "count"],
-    ["1–5", "mode"],
-    ["N", "next"],
-    ["P", "pin"],
-    ["M", "sound"],
-    ["F", "view"],
-    ["C", "center"],
-    ["[ ]", "speed"],
-    ["R", "retile"],
-    ["?", "keys"],
-    ["Esc", "back"],
+  const KEYS: { acts: Action[]; join?: string; label: string }[] = [
+    { acts: ["pause"], label: "pause" },
+    { acts: ["more", "fewer"], label: "count" },
+    { acts: ["mosaic", "stack"], join: "–", label: "mode" },
+    { acts: ["next"], label: "next" },
+    { acts: ["pin"], label: "pin" },
+    { acts: ["sound"], label: "sound" },
+    { acts: ["view"], label: "view" },
+    { acts: ["center"], label: "center" },
+    { acts: ["slower", "faster"], label: "speed" },
+    { acts: ["retile"], label: "retile" },
+    { acts: ["help"], label: "keys" },
   ];
+  /** the bottom bar: each action's first key; one without a key is left out */
+  const bar = $derived([
+    ...KEYS.map(({ acts, join = " ", label }) => ({ keys: acts.map((a) => keyText(settings.s.binds, a)), join, label }))
+      .filter((b) => b.keys.every(Boolean))
+      .map((b) => [b.keys.join(b.join), b.label]),
+    ["Esc", "back"],
+  ]);
 </script>
 
 <div class="hud" class:visible={(p.visible && !p.bare) || p.help || !!p.toast} class:bare={p.bare} class:no-bars={p.noBars}>
@@ -69,9 +76,9 @@
       <span class="chip mode"><span class="nf">{MODE_ICON[p.mode]}</span>{MODE_NAMES[p.mode]}</span>
       {#if p.countLabel}<span class="chip">{p.count} {p.countLabel}</span>{/if}
       {#if p.detail}<span class="chip detail">{p.detail}</span>{/if}
-      {#if p.center}<span class="chip detail" title="Centered media (C on it stops centering, Shift+↑↓ its size)"><span class="ci"><CenterIcon /></span>{p.center}</span>{/if}
+      {#if p.center}<span class="chip detail" title="Centered media (press the centering key on it to stop)"><span class="ci"><CenterIcon /></span>{p.center}</span>{/if}
       {#if p.rate !== 1}<span class="chip">{p.rate.toFixed(2)}×</span>{/if}
-      {#if p.onTop}<span class="chip" title="Above every other window (T)"><span class="nf">{I.layers}</span>on top</span>{/if}
+      {#if p.onTop}<span class="chip" title="Above every other window"><span class="nf">{I.layers}</span>on top</span>{/if}
       {#if p.paused}<span class="chip warn"><span class="nf">{I.pause}</span>paused</span>{/if}
 
       <span class="hover">
@@ -98,7 +105,7 @@
 
   {#if !p.bare && !p.noBars}
     <div class="bottom">
-      {#each KEYS as [k, label]}
+      {#each bar as [k, label]}
         <span class="key"><kbd>{k}</kbd>{label}</span>
       {/each}
     </div>
@@ -108,9 +115,9 @@
     <div class="help">
       <h2><span class="nf">{I.keyboard}</span> Keys</h2>
       <dl>
-        {#each wallKeys(settings.s.rateKeys, settings.s.rateList) as row}
+        {#each wallKeys(settings.s.rateKeys, settings.s.rateList, settings.s.binds) as row}
           <dt>
-            {#each row.keys as k}{#if k === "–"}–{:else}<kbd>{k}</kbd>{/if}{" "}{/each}{#if row.also}{row.keys.length ? "/ " : ""}{row.also}{/if}
+            {#each row.keys as k}{#if "text" in k}{k.text}{:else}<kbd>{k.key}</kbd>{/if}{" "}{/each}{#if row.also}{row.keys.length ? "/ " : ""}{row.also}{/if}
           </dt>
           <dd>{row.does}</dd>
         {/each}
@@ -312,8 +319,15 @@
     left: 50%;
     transform: translate(-50%, -50%);
     width: 640px;
+    max-width: calc(100% - 24px);
     max-height: calc(100% - 140px);
     overflow-y: auto;
+    /* the bars around it let the pointer through to the wall; this does not,
+       so that the wheel, a finger and the scroll bar scroll it */
+    pointer-events: auto;
+    touch-action: pan-y;
+    overscroll-behavior: contain;
+    cursor: default;
     padding: 20px 24px;
     border-radius: 12px;
     background: color-mix(in srgb, var(--bg-panel) 96%, transparent);
@@ -330,13 +344,15 @@
   }
   dl {
     display: grid;
-    grid-template-columns: max-content 1fr;
+    grid-template-columns: fit-content(240px) 1fr;
     gap: 7px 16px;
     margin: 0;
   }
   dt {
     text-align: right;
     color: var(--text-muted);
+  }
+  dt kbd {
     white-space: nowrap;
   }
   dd {

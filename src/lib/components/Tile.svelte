@@ -28,6 +28,8 @@
     endless: boolean;
     /** cover fills the tile and crops; contain shows the item whole (Grid) */
     fit?: "cover" | "contain";
+    /** whether the file at this path is mirrored (H) */
+    flipped: (path: string) => boolean;
     ondone: (id: number) => void;
     onenter: (tile: TileState) => void;
     onleave: (tile: TileState) => void;
@@ -37,7 +39,7 @@
   }
 
 
-  let { tile, gap, paused, unmuted, volume, rate, imageSeconds, minVideo, ring, seekbar = false, watched, endless, fit = "cover", ondone, onenter, onleave, onopen, onpan }: Props = $props();
+  let { tile, gap, paused, unmuted, volume, rate, imageSeconds, minVideo, ring, seekbar = false, watched, endless, fit = "cover", flipped, ondone, onenter, onleave, onopen, onpan }: Props = $props();
 
   interface Layer {
     key: number;
@@ -142,6 +144,11 @@
   });
   const adjustable = $derived(fit === "cover" && (tile.pinned || !!tile.fixed));
   const pannable = $derived(adjustable && !!slack);
+  // The pan is that of the item as it is in the file. Mirrored, the pointer
+  // is read from the tile's right edge, and moves the other way.
+  const mirrored = $derived(flipped(tile.media.path));
+  const across = (x: number, box: DOMRect) => (mirrored ? box.right - x : x - box.left);
+  const along = (dx: number) => (mirrored ? -dx : dx);
 
   /** The pan that shows the item at zoom `z2` with the point of it now at
    * (cx, cy) moved to (cx + dx, cy + dy), in px from the tile's corner, for
@@ -176,7 +183,7 @@
     if (!box.width || !box.height) return;
     const z2 = Math.max(1, Math.min(ZOOM_MAX, zoom * Math.pow(1.2, -d / 100)));
     if (Math.abs(z2 - zoom) < 1e-3) return;
-    onpan(tile.id, zoomPan(z2, e.clientX - box.left, e.clientY - box.top, 0, 0, box.width, box.height));
+    onpan(tile.id, zoomPan(z2, across(e.clientX, box), e.clientY - box.top, 0, 0, box.width, box.height));
   }
 
   // On a touchscreen, a pinned or center tile: one finger moves the visible
@@ -189,7 +196,7 @@
     if (st.k === 1 && !slack) return;
     const box = el.getBoundingClientRect();
     if (!box.width || !box.height || !(tile.media.aspect > 0)) return;
-    onpan(tile.id, zoomPan(zoom * st.k, st.x - box.left, st.y - box.top, st.dx, st.dy, box.width, box.height));
+    onpan(tile.id, zoomPan(zoom * st.k, across(st.x, box), st.y - box.top, along(st.dx), st.dy, box.width, box.height));
   }
 
   let shift = $state(false);
@@ -220,13 +227,13 @@
     if (step) return touchStep(step, e.currentTarget as HTMLElement);
     shift = e.shiftKey;
     if (!drag || e.pointerId !== drag.pointer || !slack) return;
-    const dx = e.clientX - drag.x;
+    const dx = along(e.clientX - drag.x);
     const dy = e.clientY - drag.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) dragged = true;
     // object-position p puts the item at (T − M)·p/100, so moving it by d
     // changes p by 100·d/(T − M); an axis that is not cropped stays put
-    const along = (from: number, d: number, s: number) => (s < -0.5 ? Math.max(0, Math.min(100, from + (100 * d) / s)) : from);
-    onpan(tile.id, { x: along(drag.from.x, dx, slack.x), y: along(drag.from.y, dy, slack.y), ...(drag.from.z ? { z: drag.from.z } : {}) });
+    const shifted = (from: number, d: number, s: number) => (s < -0.5 ? Math.max(0, Math.min(100, from + (100 * d) / s)) : from);
+    onpan(tile.id, { x: shifted(drag.from.x, dx, slack.x), y: shifted(drag.from.y, dy, slack.y), ...(drag.from.z ? { z: drag.from.z } : {}) });
   }
 
   function up(e: PointerEvent) {
@@ -282,6 +289,7 @@
         {fit}
         position={fit === "cover" ? (layer === top ? tile.pan : layer.pan) : undefined}
         zoom={fit === "cover" ? ((layer === top ? tile.pan : layer.pan)?.z ?? 1) : 1}
+        flip={flipped(layer.media.path)}
         muted={!unmuted || layer !== top}
         {volume}
         {rate}

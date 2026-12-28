@@ -16,6 +16,8 @@ export interface SavedItem {
   /** seconds into the video; 0 for an image */
   time: number;
   sound: boolean;
+  /** mirrored left to right (H) */
+  flip?: boolean;
 }
 
 export interface SavedTile extends SavedItem {
